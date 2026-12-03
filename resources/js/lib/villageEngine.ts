@@ -1817,6 +1817,81 @@ export class VillageEngine {
     return this.canvas;
   }
 
+  /**
+   * Captures a studio-lit, dead-center high-contrast 3D Skyline frame synchronously
+   * (restoring live camera/sky before yielding so the user sees zero viewport jump).
+   */
+  public renderStudioSkylineSnapshot(): HTMLCanvasElement {
+    if (!this.builtHeatmapWorld) {
+      return this.canvas;
+    }
+
+    const hw = this.builtHeatmapWorld;
+    const prevPos = this.camera.position.clone();
+    const prevQuat = this.camera.quaternion.clone();
+    const prevTarget = this.controls.target.clone();
+    const prevTop = this.skyUniforms.uTopColor.value.clone();
+    const prevMid = this.skyUniforms.uMidColor.value.clone();
+    const prevBot = this.skyUniforms.uBottomColor.value.clone();
+    const prevHemi = this.hemiLight.intensity;
+    const prevDir = this.dirLight.intensity;
+
+    // Ensure towers are at full targetHeight even if clicked mid-wave
+    const savedPeakY = hw.peakBeacon?.position.y ?? 0;
+    const savedScales = hw.towers.map((t) => ({
+      scaleY: t.columnMesh.scale.y,
+      capY: t.capMesh.position.y,
+    }));
+    for (const t of hw.towers) {
+      const fullH = Math.max(0.05, t.targetHeight);
+      t.columnMesh.scale.y = fullH;
+      t.capMesh.position.y = fullH + 0.035;
+      if (t.isPeak && hw.peakBeacon) {
+        hw.peakBeacon.position.y = fullH + 0.08;
+      }
+    }
+
+    // Studio twilight spatial backdrop so the carved floating rock & dark tiles pop cleanly
+    this.skyUniforms.uTopColor.value.setHex(0x070b16);
+    this.skyUniforms.uMidColor.value.setHex(0x111b34);
+    this.skyUniforms.uBottomColor.value.setHex(0x1c2b4f);
+    this.hemiLight.intensity = 1.28;
+    this.dirLight.intensity = 1.78;
+
+    const dist = Math.max(26, hw.islandLength * 0.78);
+    this.controls.target.set(0, 1.4, 0);
+    this.camera.position.set(-dist * 0.22, dist * 0.48, dist * 0.84);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+
+    const snap = document.createElement('canvas');
+    snap.width = this.canvas.width;
+    snap.height = this.canvas.height;
+    const sctx = snap.getContext('2d');
+    sctx?.drawImage(this.canvas, 0, 0);
+
+    // Restore exact live scene state immediately in the same frame
+    hw.towers.forEach((t, i) => {
+      t.columnMesh.scale.y = savedScales[i].scaleY;
+      t.capMesh.position.y = savedScales[i].capY;
+    });
+    if (hw.peakBeacon) {
+      hw.peakBeacon.position.y = savedPeakY;
+    }
+    this.skyUniforms.uTopColor.value.copy(prevTop);
+    this.skyUniforms.uMidColor.value.copy(prevMid);
+    this.skyUniforms.uBottomColor.value.copy(prevBot);
+    this.hemiLight.intensity = prevHemi;
+    this.dirLight.intensity = prevDir;
+    this.controls.target.copy(prevTarget);
+    this.camera.position.copy(prevPos);
+    this.camera.quaternion.copy(prevQuat);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+
+    return snap;
+  }
+
   public getTimeLapseDurationMs(): number {
     if (this.builtHeatmapWorld) {
       return 6000;

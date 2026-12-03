@@ -398,10 +398,8 @@ export default function VillageIndex({
     const engine = engineRef.current;
     if (!engine || !snapshot.wrappedData) return;
     try {
-      const filename = await captureWrappedCardPng(
-        engine.getCanvasElement(),
-        snapshot.wrappedData,
-      );
+      const studioCanvas = engine.renderStudioSkylineSnapshot();
+      const filename = await captureWrappedCardPng(studioCanvas, snapshot.wrappedData);
       sound.playPop(720);
       trackEvent('wrapped_shared', {
         channel: 'poster_png',
