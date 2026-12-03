@@ -324,4 +324,113 @@ HTML;
         $this->assertSame(1200, $ogSize[0]);
         $this->assertSame(630, $ogSize[1]);
     }
+
+    public function test_github_wrapped_routes_api_persona_and_og_cards_render(): void
+    {
+        $mockCalendarHtml = <<<'HTML'
+<div class="js-yearly-contributions">
+  <h2 id="js-contribution-activity-description">1,940 contributions in 2026</h2>
+  <table class="ContributionCalendar-grid">
+    <tbody>
+      <tr>
+        <td data-date="2026-10-14" id="contribution-day-component-0-0" data-level="4" class="ContributionCalendar-day"></td>
+        <tool-tip for="contribution-day-component-0-0">42 contributions on October 14th.</tool-tip>
+        <td data-date="2026-10-15" id="contribution-day-component-1-0" data-level="3" class="ContributionCalendar-day"></td>
+        <tool-tip for="contribution-day-component-1-0">18 contributions on October 15th.</tool-tip>
+        <td data-date="2026-10-16" id="contribution-day-component-2-0" data-level="4" class="ContributionCalendar-day"></td>
+        <tool-tip for="contribution-day-component-2-0">29 contributions on October 16th.</tool-tip>
+      </tr>
+    </tbody>
+  </table>
+</div>
+HTML;
+
+        Http::fake([
+            'https://github.com/users/OniiCoder/contributions*' => Http::response($mockCalendarHtml, 200),
+            'https://api.github.com/users/OniiCoder' => Http::response([
+                'login' => 'OniiCoder',
+                'name' => 'Peter Perez',
+                'avatar_url' => 'https://github.com/OniiCoder.png',
+                'bio' => 'Building living 3D developer tools',
+                'followers' => 180,
+                'public_repos' => 24,
+                'created_at' => '2019-03-10T00:00:00Z',
+            ], 200),
+            'https://api.github.com/users/OniiCoder/repos*' => Http::response([
+                [
+                    'name' => 'gitvillage',
+                    'full_name' => 'OniiCoder/gitvillage',
+                    'description' => 'Turn any Git repository into a living 3D world',
+                    'language' => 'TypeScript',
+                    'stargazers_count' => 142,
+                    'forks_count' => 18,
+                    'fork' => false,
+                    'pushed_at' => '2026-11-28T10:00:00Z',
+                    'created_at' => '2026-09-01T10:00:00Z',
+                ],
+                [
+                    'name' => 'stepstake',
+                    'full_name' => 'OniiCoder/stepstake',
+                    'description' => 'Fitness accountability platform',
+                    'language' => 'PHP',
+                    'stargazers_count' => 45,
+                    'forks_count' => 4,
+                    'fork' => false,
+                    'pushed_at' => '2026-10-12T10:00:00Z',
+                    'created_at' => '2025-05-01T10:00:00Z',
+                ],
+            ], 200),
+            'https://api.github.com/users/OniiCoder/events/public*' => Http::response([
+                ['created_at' => '2026-11-28T23:30:00Z'],
+                ['created_at' => '2026-11-27T01:15:00Z'],
+                ['created_at' => '2026-11-26T14:00:00Z'],
+            ], 200),
+        ]);
+
+        // 1. Wrapped Launchpad route (`/wrapped`)
+        $this->get('/wrapped')
+            ->assertOk()
+            ->assertSee('/og/wrapped.png', false)
+            ->assertInertia(
+                fn (Assert $page) => $page
+                    ->component('Village/Index')
+                    ->where('initialWrappedMode', true)
+                    ->where('initialWrappedUser', null),
+            );
+
+        // 2. Direct Shareable User Wrapped route (`/wrapped/OniiCoder`)
+        $this->get('/wrapped/OniiCoder?year=2026')
+            ->assertOk()
+            ->assertSee('/og/wrapped/OniiCoder.png', false)
+            ->assertInertia(
+                fn (Assert $page) => $page
+                    ->component('Village/Index')
+                    ->where('initialWrappedMode', true)
+                    ->where('initialWrappedUser', 'OniiCoder')
+                    ->where('initialHeatmapYear', 2026),
+            );
+
+        // 3. Zero-Auth Wrapped JSON API (`/api/github-wrapped/OniiCoder?year=2026`)
+        $apiRes = $this->getJson('/api/github-wrapped/OniiCoder?year=2026')->assertOk();
+        $apiRes->assertJsonPath('username', 'OniiCoder')
+            ->assertJsonPath('displayName', 'Peter Perez')
+            ->assertJsonPath('year', 2026)
+            ->assertJsonPath('totalStars', 187)
+            ->assertJsonPath('persona.id', 'sovereign-architect')
+            ->assertJsonPath('topLanguages.0.name', 'TypeScript')
+            ->assertJsonPath('topRepos.0.name', 'gitvillage')
+            ->assertJsonPath('busiestMonth.shortName', 'Oct')
+            ->assertJsonPath('heatmap.totalContributions', 1940)
+            ->assertJsonPath('heatmap.longestStreak', 3);
+
+        // 4. Both Default Wrapped OG Card & User Wrapped OG Card render valid 1200x630 PNGs
+        foreach (['/og/wrapped.png', '/og/wrapped/OniiCoder.png'] as $ogPath) {
+            $ogRes = $this->get($ogPath)->assertOk();
+            $this->assertSame('image/png', $ogRes->headers->get('Content-Type'));
+            $ogSize = getimagesizefromstring((string) $ogRes->getContent());
+            $this->assertIsArray($ogSize);
+            $this->assertSame(1200, $ogSize[0]);
+            $this->assertSame(630, $ogSize[1]);
+        }
+    }
 }

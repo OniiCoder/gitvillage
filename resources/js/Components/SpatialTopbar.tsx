@@ -7,6 +7,8 @@ import type { CameraMode, GitHubHeatmapData, RepoVillageGraph, TimeOfDay } from 
 interface SpatialTopbarProps {
   graph: RepoVillageGraph;
   heatmap?: GitHubHeatmapData | null;
+  wrappedMode?: boolean;
+  wrappedYear?: number | null;
   academyChapter?: number | null;
   villagerCount: number;
   gateVisitorsCount: number;
@@ -34,6 +36,8 @@ interface SpatialTopbarProps {
 export function SpatialTopbar({
   graph,
   heatmap,
+  wrappedMode = false,
+  wrappedYear,
   academyChapter,
   villagerCount,
   gateVisitorsCount,
@@ -146,6 +150,17 @@ export function SpatialTopbar({
               <span className="meta-pill meta-pill-branch">
                 {graph.currentBranch ?? 'main'}
               </span>
+            </>
+          ) : wrappedMode ? (
+            <>
+              <span className="meta-pill wrapped-active-pill">
+                <span aria-hidden="true">🎁</span> {wrappedYear ?? new Date().getUTCFullYear()} Wrapped
+              </span>
+              {heatmap && (
+                <span id="repo-stats-pill" className="stats-pill">
+                  @{heatmap.username} · {heatmap.totalContributions.toLocaleString()} contribs
+                </span>
+              )}
             </>
           ) : heatmap ? (
             <>

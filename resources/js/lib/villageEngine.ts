@@ -45,6 +45,7 @@ import {
   type BuiltHeatmapWorld,
   buildHeatmapSkylineWorld,
   fetchGitHubHeatmapData,
+  fetchGitHubWrappedData,
   normalizeHeatmapTheme,
 } from '@/lib/heatmapBuilder';
 import { type BuiltWorld, buildVillageWorld } from '@/lib/worldBuilder';
@@ -55,6 +56,7 @@ import type {
   CommitData,
   GateVisitorEntity,
   GitHubHeatmapData,
+  GitHubWrappedData,
   HeatmapDayCell,
   HeatmapTheme,
   HotspotLandmarkData,
@@ -73,6 +75,9 @@ export interface VillageEngineSnapshot {
   graph: RepoVillageGraph;
   heatmap: GitHubHeatmapData | null;
   heatmapTheme: HeatmapTheme;
+  wrappedMode: boolean;
+  wrappedData: GitHubWrappedData | null;
+  wrappedSlide: number;
   academy: AcademyProgressSnapshot;
   clans: ContributorClanProfile[];
   clanMap: Map<string, ContributorClanProfile>;
@@ -105,6 +110,9 @@ export interface VillageEngineCallbacks {
     heatmapUser?: string | null;
     heatmapYear?: number | null;
     heatmapTheme?: HeatmapTheme | null;
+    wrapped?: boolean;
+    wrappedUser?: string | null;
+    wrappedYear?: number | null;
     learn?: boolean;
     chapter?: number | null;
   }) => void;
@@ -165,6 +173,9 @@ export class VillageEngine {
     elapsed: 0,
     duration: 1.75,
   };
+  private wrappedMode = false;
+  private wrappedData: GitHubWrappedData | null = null;
+  private wrappedSlide = 0;
 
   private academyActive = false;
   private academyChapter = 1;
@@ -414,6 +425,9 @@ export class VillageEngine {
       graph: this.activeGraph,
       heatmap: this.activeHeatmap,
       heatmapTheme: this.heatmapTheme,
+      wrappedMode: this.wrappedMode,
+      wrappedData: this.wrappedData,
+      wrappedSlide: this.wrappedSlide,
       academy: {
         active: this.academyActive,
         chapterNumber: this.academyChapter,
@@ -1138,6 +1152,8 @@ export class VillageEngine {
 
     this.academyActive = false;
     this.academySandbox = null;
+    this.wrappedMode = false;
+    this.wrappedData = null;
     this.currentLoadController?.abort();
     const controller = new AbortController();
     this.currentLoadController = controller;
@@ -1246,14 +1262,22 @@ export class VillageEngine {
     };
     sound.playPop(620);
     trackEvent('heatmap_theme_changed', { theme });
-    this.cb.onSyncUrl({
-      repo: null,
-      local: null,
-      branch: null,
-      heatmapUser: this.activeHeatmap.username,
-      heatmapYear: this.activeHeatmap.year,
-      heatmapTheme: theme !== 'emerald' ? theme : null,
-    });
+    if (this.wrappedMode && this.wrappedData) {
+      this.cb.onSyncUrl({
+        wrapped: true,
+        wrappedUser: this.wrappedData.username,
+        wrappedYear: this.wrappedData.year,
+      });
+    } else {
+      this.cb.onSyncUrl({
+        repo: null,
+        local: null,
+        branch: null,
+        heatmapUser: this.activeHeatmap.username,
+        heatmapYear: this.activeHeatmap.year,
+        heatmapTheme: theme !== 'emerald' ? theme : null,
+      });
+    }
     this.emit();
   }
 
@@ -1278,6 +1302,8 @@ export class VillageEngine {
       this.builtHeatmapWorld = null;
     }
     this.activeHeatmap = null;
+    this.wrappedMode = false;
+    this.wrappedData = null;
     this.selectedHeatmapDay = null;
     this.heatmapWave.active = false;
     this.rebuildVillageFromGraph(this.activeGraph);
@@ -1290,6 +1316,268 @@ export class VillageEngine {
       heatmapUser: null,
       heatmapYear: null,
       heatmapTheme: null,
+      wrapped: false,
+      wrappedUser: null,
+    });
+    this.emit();
+  }
+
+  // ---------- 2026 Git Wrapped in 3D (`/wrapped` & `/wrapped/{username}`) ----------
+  public openWrappedLaunchpad(
+    source: 'cta' | 'presets' | 'heatmap' | 'url' = 'cta',
+    updateUrl = true,
+  ): void {
+    if (this.academyActive) {
+      this.exitAcademy();
+    }
+    // If a user's heatmap is already active on screen, automatically unwrap them!
+    if (this.activeHeatmap && !this.wrappedData && source !== 'url') {
+      void this.loadUserWrapped(this.activeHeatmap.username, {
+        year: this.activeHeatmap.year ?? new Date().getUTCFullYear(),
+        updateUrl,
+      });
+      return;
+    }
+
+    this.wrappedMode = true;
+    this.wrappedSlide = 0;
+    this.selectedVillager = null;
+    this.selectedGateVisitor = null;
+    this.selectedStash = null;
+    this.selectedLandmark = null;
+    this.selectedHeatmapDay = null;
+    if (this.timeOfDay !== 'night') {
+      this.applyAtmosphere('night');
+    }
+    sound.playPop(659.25);
+    trackEvent('wrapped_opened', { source });
+
+    if (updateUrl) {
+      this.cb.onSyncUrl({
+        wrapped: true,
+        wrappedUser: this.wrappedData?.username ?? null,
+        wrappedYear: this.wrappedData?.year ?? null,
+      });
+    }
+    this.emit();
+  }
+
+  public async loadUserWrapped(
+    username: string,
+    options: { year?: number | null; updateUrl?: boolean } = {},
+  ): Promise<void> {
+    const cleanUser = username
+      .trim()
+      .replace(/^https?:\/\/(?:www\.)?github\.com\//i, '')
+      .replace(/^@/, '')
+      .replace(/\/.*$/, '');
+    if (!cleanUser) return;
+
+    this.academyActive = false;
+    this.academySandbox = null;
+    this.wrappedMode = true;
+    this.currentLoadController?.abort();
+    const controller = new AbortController();
+    this.currentLoadController = controller;
+
+    this.isLoading = true;
+    this.emit();
+
+    try {
+      const wrapped = await fetchGitHubWrappedData(cleanUser, options.year ?? null, controller.signal);
+      if (controller.signal.aborted) return;
+
+      this.stopTimeLapse(false);
+      this.turntableOrbit.active = false;
+      this.bisectState.active = false;
+      this.bisectState.resolvedCulpritSha = null;
+      this.xRayLens = 'none';
+      this.selectedVillager = null;
+      this.selectedGateVisitor = null;
+      this.selectedStash = null;
+      this.selectedLandmark = null;
+      this.selectedHeatmapDay = null;
+      this.followVillager = false;
+      this.hoverPill.hidden = true;
+
+      if (this.builtWorld) {
+        this.scene.remove(this.builtWorld.worldGroup);
+        this.builtWorld = null;
+      }
+      if (this.builtHeatmapWorld) {
+        this.scene.remove(this.builtHeatmapWorld.worldGroup);
+        this.builtHeatmapWorld = null;
+      }
+      this.villagers = [];
+      this.villagerBySha.clear();
+      this.islandByBranch.clear();
+      this.bridgeFreeAt.clear();
+      this.gateVisitors = [];
+      this.overlayLayer.replaceChildren();
+      this.emoteElements.clear();
+
+      this.wrappedMode = true;
+      this.wrappedData = wrapped;
+      this.wrappedSlide = 0;
+      this.activeHeatmap = wrapped.heatmap;
+      this.heatmapTheme = normalizeHeatmapTheme(wrapped.persona.theme);
+      this.builtHeatmapWorld = buildHeatmapSkylineWorld(wrapped.heatmap, this.heatmapTheme);
+      this.scene.add(this.builtHeatmapWorld.worldGroup);
+      this.heatmapWave = {
+        active: true,
+        elapsed: 0,
+        duration: 2.0,
+      };
+
+      if (this.cameraMode !== 'orbit') {
+        this.setCameraMode('orbit');
+      }
+      if (this.timeOfDay !== 'night') {
+        this.applyAtmosphere('night');
+      }
+      this.choreographWrappedSlideCamera(0);
+      sound.playRepoLoaded();
+
+      trackEvent('wrapped_loaded', {
+        year: wrapped.year,
+        persona_id: wrapped.persona.id,
+        total_contributions: wrapped.heatmap.totalContributions,
+        longest_streak: wrapped.heatmap.longestStreak,
+        top_language: wrapped.topLanguages[0]?.name ?? 'none',
+      });
+
+      if (options.updateUrl !== false) {
+        this.cb.onSyncUrl({
+          wrapped: true,
+          wrappedUser: wrapped.username,
+          wrappedYear: wrapped.year !== new Date().getUTCFullYear() ? wrapped.year : null,
+        });
+      }
+
+      this.cb.onToast(
+        `🎁 @${wrapped.username} ${wrapped.year} Wrapped — ${wrapped.persona.emoji} ${wrapped.persona.title}`,
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      const msg = err instanceof Error ? err.message : `Could not unwrap @${cleanUser}.`;
+      this.cb.onToast(msg, true, 5200);
+    } finally {
+      this.isLoading = false;
+      this.emit();
+    }
+  }
+
+  public setWrappedSlide(slideIndex: number): void {
+    const clamped = Math.max(0, Math.min(4, slideIndex));
+    this.wrappedSlide = clamped;
+    this.choreographWrappedSlideCamera(clamped);
+    sound.playPop(500 + clamped * 38);
+    this.emit();
+  }
+
+  private choreographWrappedSlideCamera(slideIndex: number): void {
+    if (!this.builtHeatmapWorld || this.cameraMode !== 'orbit') return;
+    const hw = this.builtHeatmapWorld;
+    const dist = Math.max(24, hw.islandLength * 0.72);
+    // Offset lookAt slightly +X on wide screens so the 3D skyline frames left of the Story Deck
+    const sideOffset = typeof window !== 'undefined' && window.innerWidth >= 1040 ? 4.8 : 0;
+
+    if (slideIndex === 0) {
+      this.selectedHeatmapDay = null;
+      this.cameraFlight = {
+        targetLook: new THREE.Vector3(sideOffset, 1.35, 0),
+        targetPos: new THREE.Vector3(-dist * 0.24 + sideOffset * 0.45, dist * 0.54, dist * 0.88),
+        active: true,
+      };
+      return;
+    }
+
+    if (slideIndex === 1) {
+      const peakTower =
+        hw.towers.find((t) => t.isPeak) ??
+        hw.towers.reduce<BuiltHeatmapTower | null>(
+          (best, cur) => (!best || cur.day.count > best.day.count ? cur : best),
+          null,
+        );
+      if (peakTower && peakTower.day.count > 0) {
+        const p = peakTower.worldPos;
+        this.cameraFlight = {
+          targetLook: new THREE.Vector3(p.x + sideOffset * 0.45, Math.max(1.1, p.y * 0.65), p.z),
+          targetPos: new THREE.Vector3(p.x + 3.2 + sideOffset * 0.35, Math.max(5.8, p.y + 4.4), p.z + 11.4),
+          active: true,
+        };
+        return;
+      }
+    }
+
+    if (slideIndex === 2) {
+      this.cameraFlight = {
+        targetLook: new THREE.Vector3(sideOffset + 2.2, 1.6, 0),
+        targetPos: new THREE.Vector3(dist * 0.28 + sideOffset * 0.4, dist * 0.48, dist * 0.82),
+        active: true,
+      };
+      return;
+    }
+
+    if (slideIndex === 3) {
+      this.cameraFlight = {
+        targetLook: new THREE.Vector3(sideOffset, 2.1, 0),
+        targetPos: new THREE.Vector3(-dist * 0.36 + sideOffset * 0.35, dist * 0.32, dist * 0.76),
+        active: true,
+      };
+      return;
+    }
+
+    // Slide 4: Collector Summary Card — balanced centered-left vista ready for Poster capture
+    this.cameraFlight = {
+      targetLook: new THREE.Vector3(sideOffset * 0.8, 1.35, 0),
+      targetPos: new THREE.Vector3(-dist * 0.2 + sideOffset * 0.35, dist * 0.52, dist * 0.86),
+      active: true,
+    };
+  }
+
+  public clearWrappedSelectionForSwitch(): void {
+    this.wrappedData = null;
+    this.wrappedSlide = 0;
+    this.cb.onSyncUrl({
+      wrapped: true,
+      wrappedUser: null,
+      wrappedYear: null,
+    });
+    this.emit();
+  }
+
+  public exitWrappedMode(keepSkyline = false): void {
+    if (!this.wrappedMode) return;
+    this.wrappedMode = false;
+    this.wrappedData = null;
+    this.wrappedSlide = 0;
+
+    if (keepSkyline && this.activeHeatmap) {
+      this.flyToOverview();
+      this.cb.onSyncUrl({
+        heatmapUser: this.activeHeatmap.username,
+        heatmapYear: this.activeHeatmap.year,
+        heatmapTheme: this.heatmapTheme !== 'emerald' ? this.heatmapTheme : null,
+        wrapped: false,
+      });
+      this.emit();
+      return;
+    }
+
+    if (this.activeHeatmap || this.builtHeatmapWorld) {
+      this.applyAtmosphere('day');
+      this.exitHeatmapMode();
+      return;
+    }
+
+    this.applyAtmosphere('day');
+    const g = this.activeGraph;
+    this.cb.onSyncUrl({
+      repo: !g.isDemo && !g.isLocal ? `${g.owner}/${g.repo}` : null,
+      local: g.isLocal ? (g.localPath ?? null) : null,
+      branch: g.currentBranch && g.currentBranch !== g.defaultBranch ? g.currentBranch : null,
+      wrapped: false,
     });
     this.emit();
   }
@@ -1301,6 +1589,8 @@ export class VillageEngine {
     updateUrl = true,
   ): void {
     this.currentLoadController?.abort();
+    this.wrappedMode = false;
+    this.wrappedData = null;
     if (!this.academyActive) {
       this.preAcademyGraph = this.activeGraph;
     }
@@ -1967,6 +2257,8 @@ export class VillageEngine {
   public loadConflictDemo(updateUrl = true): void {
     this.academyActive = false;
     this.academySandbox = null;
+    this.wrappedMode = false;
+    this.wrappedData = null;
     this.currentLoadController?.abort();
     this.activeBrowserSource = null;
     const conflictGraph = createConflictDemoRepoGraph();
@@ -2196,6 +2488,8 @@ export class VillageEngine {
       this.builtHeatmapWorld = null;
     }
     this.activeHeatmap = null;
+    this.wrappedMode = false;
+    this.wrappedData = null;
     this.selectedHeatmapDay = null;
     this.heatmapWave.active = false;
     this.villagers = [];
@@ -2307,6 +2601,8 @@ export class VillageEngine {
   ): Promise<void> {
     this.academyActive = false;
     this.academySandbox = null;
+    this.wrappedMode = false;
+    this.wrappedData = null;
     this.currentLoadController?.abort();
     this.isLoading = true;
     this.emit();
@@ -2521,6 +2817,8 @@ export class VillageEngine {
 
     this.academyActive = false;
     this.academySandbox = null;
+    this.wrappedMode = false;
+    this.wrappedData = null;
     this.currentLoadController?.abort();
     this.activeBrowserSource = null;
 
@@ -4333,6 +4631,12 @@ export class VillageEngine {
       get activeHeatmap() {
         return self.activeHeatmap;
       },
+      get wrappedData() {
+        return self.wrappedData;
+      },
+      get wrappedMode() {
+        return self.wrappedMode;
+      },
       get builtHeatmapWorld() {
         return self.builtHeatmapWorld;
       },
@@ -4348,6 +4652,11 @@ export class VillageEngine {
       setHeatmapTheme: (t: HeatmapTheme) => self.setHeatmapTheme(t),
       replayHeatmapWave: (d?: number) => self.replayHeatmapWave(d),
       exitHeatmapMode: () => self.exitHeatmapMode(),
+      openWrappedLaunchpad: () => self.openWrappedLaunchpad('cta', true),
+      loadUserWrapped: (u: string, opts?: { year?: number | null; updateUrl?: boolean }) =>
+        self.loadUserWrapped(u, opts),
+      setWrappedSlide: (idx: number) => self.setWrappedSlide(idx),
+      exitWrappedMode: (keep = false) => self.exitWrappedMode(keep),
       focusHeatmapTower: (tw: BuiltHeatmapTower) => self.focusHeatmapTower(tw),
       startAcademy: (ch = 1) => self.startAcademy(ch, 'cta', true),
       runAcademyGuidedStep: () => self.runAcademyGuidedStep(),

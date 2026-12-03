@@ -369,6 +369,69 @@ export interface GitHubHeatmapData {
   weeks: HeatmapWeekColumn[];
 }
 
+export interface WrappedLanguageStat {
+  name: string;
+  count: number;
+  sharePct: number;
+  color: string;
+}
+
+export interface WrappedRepoSummary {
+  name: string;
+  fullName: string;
+  description: string;
+  language: string | null;
+  languageColor: string;
+  stars: number;
+}
+
+export interface WrappedPersona {
+  id: string;
+  emoji: string;
+  title: string;
+  badge: string;
+  tagline: string;
+  accentHex: string;
+  theme: HeatmapTheme;
+}
+
+export interface GitHubWrappedData {
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  bio: string;
+  followers: number;
+  publicRepos: number;
+  yearsOnGitHub: number | null;
+  joinedYear: number | null;
+  year: number;
+  totalStars: number;
+  topLanguages: WrappedLanguageStat[];
+  topRepos: WrappedRepoSummary[];
+  busiestMonth: {
+    name: string;
+    shortName: string;
+    count: number;
+  };
+  busiestWeekday: {
+    name: string;
+    count: number;
+  };
+  weekendSharePct: number;
+  consistencyPct: number;
+  elapsedDays: number;
+  quarters: Array<{
+    label: string;
+    count: number;
+  }>;
+  chronotype: {
+    emoji: string;
+    label: string;
+  };
+  persona: WrappedPersona;
+  heatmap: GitHubHeatmapData;
+}
+
 export interface VillagePageProps {
   initialRepo: string | null;
   initialLocal: string | null;
@@ -376,6 +439,8 @@ export interface VillagePageProps {
   initialHeatmapUser?: string | null;
   initialHeatmapYear?: number | null;
   initialHeatmapTheme?: string | null;
+  initialWrappedMode?: boolean;
+  initialWrappedUser?: string | null;
   initialLearnMode?: boolean;
   initialLearnChapter?: number | null;
   directorMode: boolean;

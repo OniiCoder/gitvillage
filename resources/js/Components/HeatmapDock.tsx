@@ -11,6 +11,7 @@ interface HeatmapDockProps {
   onSnapPostcard: () => void;
   onRecordWaveVideo: () => void;
   onOpenShareStudio: () => void;
+  onOpenWrapped: () => void;
   onExitHeatmap: () => void;
 }
 
@@ -30,6 +31,7 @@ export function HeatmapDock({
   onSnapPostcard,
   onRecordWaveVideo,
   onOpenShareStudio,
+  onOpenWrapped,
   onExitHeatmap,
 }: HeatmapDockProps) {
   const canRecord = typeof window !== 'undefined' && isVideoCaptureSupported();
@@ -90,6 +92,16 @@ export function HeatmapDock({
             <span>{isRecording ? 'Recording…' : '6s Video'}</span>
           </button>
         )}
+        <button
+          type="button"
+          id="heatmap-wrapped-cta"
+          className="dock-action-btn wrapped-cta-btn"
+          title={`Unwrap @${heatmap.username}'s Builder Persona, Top Languages & 2026 Wrapped Card`}
+          onClick={onOpenWrapped}
+        >
+          <span aria-hidden="true">🎁</span>
+          <span>Wrapped</span>
+        </button>
         <button
           type="button"
           id="heatmap-share-btn"

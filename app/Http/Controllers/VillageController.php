@@ -17,17 +17,22 @@ class VillageController extends Controller
         $yearQuery = $request->query('year');
         $themeQuery = $request->query('theme');
         $learnQuery = $request->has('learn');
+        $wrappedQuery = $request->has('wrapped');
         $chapterQuery = $request->query('chapter');
         $initialRepo = is_string($repoQuery) && $repoQuery !== '' ? $repoQuery : null;
         $initialHeatmapUser = is_string($userQuery) && preg_match('/^[A-Za-z0-9-]+$/', trim($userQuery, '@ '))
             ? trim($userQuery, '@ ')
             : null;
 
-        $ogMeta = $learnQuery
-            ? $this->buildLearnOgMeta()
-            : ($initialHeatmapUser !== null
-                ? $this->buildHeatmapOgMeta($initialHeatmapUser)
-                : $this->buildOgMeta($request, $initialRepo));
+        $ogMeta = $wrappedQuery
+            ? ($initialHeatmapUser !== null
+                ? $this->buildWrappedUserOgMeta($initialHeatmapUser)
+                : $this->buildWrappedLandingOgMeta())
+            : ($learnQuery
+                ? $this->buildLearnOgMeta()
+                : ($initialHeatmapUser !== null
+                    ? $this->buildHeatmapOgMeta($initialHeatmapUser)
+                    : $this->buildOgMeta($request, $initialRepo)));
 
         return Inertia::render('Village/Index', [
             'initialRepo' => $initialRepo,
@@ -36,6 +41,8 @@ class VillageController extends Controller
             'initialHeatmapUser' => $initialHeatmapUser,
             'initialHeatmapYear' => is_numeric($yearQuery) ? (int) $yearQuery : null,
             'initialHeatmapTheme' => is_string($themeQuery) ? $themeQuery : null,
+            'initialWrappedMode' => $wrappedQuery,
+            'initialWrappedUser' => $wrappedQuery ? $initialHeatmapUser : null,
             'initialLearnMode' => $learnQuery,
             'initialLearnChapter' => is_numeric($chapterQuery) ? (int) $chapterQuery : null,
             'directorMode' => $request->has('director'),
@@ -58,6 +65,8 @@ class VillageController extends Controller
             'initialHeatmapUser' => null,
             'initialHeatmapYear' => null,
             'initialHeatmapTheme' => null,
+            'initialWrappedMode' => false,
+            'initialWrappedUser' => null,
             'initialLearnMode' => false,
             'initialLearnChapter' => null,
             'directorMode' => $request->has('director'),
@@ -81,6 +90,8 @@ class VillageController extends Controller
             'initialHeatmapUser' => $safeUser,
             'initialHeatmapYear' => is_numeric($yearQuery) ? (int) $yearQuery : null,
             'initialHeatmapTheme' => is_string($themeQuery) ? $themeQuery : null,
+            'initialWrappedMode' => false,
+            'initialWrappedUser' => null,
             'initialLearnMode' => false,
             'initialLearnChapter' => null,
             'directorMode' => $request->has('director'),
@@ -102,6 +113,8 @@ class VillageController extends Controller
             'initialHeatmapUser' => null,
             'initialHeatmapYear' => null,
             'initialHeatmapTheme' => null,
+            'initialWrappedMode' => false,
+            'initialWrappedUser' => null,
             'initialLearnMode' => true,
             'initialLearnChapter' => is_numeric($chapterQuery) ? (int) $chapterQuery : 1,
             'directorMode' => $request->has('director'),
@@ -109,6 +122,83 @@ class VillageController extends Controller
             'nativeFinderSupported' => app()->isLocal() && PHP_OS_FAMILY === 'Darwin',
             'showcaseRepos' => $this->showcaseRepos(),
         ])->withViewData(['ogMeta' => $ogMeta]);
+    }
+
+    public function wrappedLanding(Request $request): Response
+    {
+        $yearQuery = $request->query('year');
+        $ogMeta = $this->buildWrappedLandingOgMeta();
+
+        return Inertia::render('Village/Index', [
+            'initialRepo' => null,
+            'initialLocal' => null,
+            'initialBranch' => null,
+            'initialHeatmapUser' => null,
+            'initialHeatmapYear' => is_numeric($yearQuery) ? (int) $yearQuery : (int) gmdate('Y'),
+            'initialHeatmapTheme' => null,
+            'initialWrappedMode' => true,
+            'initialWrappedUser' => null,
+            'initialLearnMode' => false,
+            'initialLearnChapter' => null,
+            'directorMode' => $request->has('director'),
+            'localServerEnabled' => app()->isLocal(),
+            'nativeFinderSupported' => app()->isLocal() && PHP_OS_FAMILY === 'Darwin',
+            'showcaseRepos' => $this->showcaseRepos(),
+        ])->withViewData(['ogMeta' => $ogMeta]);
+    }
+
+    public function wrappedUser(Request $request, string $username): Response
+    {
+        $safeUser = preg_replace('/[^A-Za-z0-9-]/', '', $username) ?: 'OniiCoder';
+        $yearQuery = $request->query('year');
+        $ogMeta = $this->buildWrappedUserOgMeta($safeUser);
+
+        return Inertia::render('Village/Index', [
+            'initialRepo' => null,
+            'initialLocal' => null,
+            'initialBranch' => null,
+            'initialHeatmapUser' => null,
+            'initialHeatmapYear' => is_numeric($yearQuery) ? (int) $yearQuery : (int) gmdate('Y'),
+            'initialHeatmapTheme' => null,
+            'initialWrappedMode' => true,
+            'initialWrappedUser' => $safeUser,
+            'initialLearnMode' => false,
+            'initialLearnChapter' => null,
+            'directorMode' => $request->has('director'),
+            'localServerEnabled' => app()->isLocal(),
+            'nativeFinderSupported' => app()->isLocal() && PHP_OS_FAMILY === 'Darwin',
+            'showcaseRepos' => $this->showcaseRepos(),
+        ])->withViewData(['ogMeta' => $ogMeta]);
+    }
+
+    /**
+     * @return array{title: string, description: string, url: string, image: string}
+     */
+    private function buildWrappedLandingOgMeta(): array
+    {
+        $yr = gmdate('Y');
+
+        return [
+            'title' => "{$yr} GitHub Wrapped in 3D — Your Year of Code as a Living Skyline | GitVillage",
+            'description' => "Unwrap your {$yr} GitHub contributions, top languages, longest streak, peak day, and Builder Persona in a living 3D floating-island world.",
+            'url' => url('/wrapped'),
+            'image' => route('og.wrapped.default'),
+        ];
+    }
+
+    /**
+     * @return array{title: string, description: string, url: string, image: string}
+     */
+    private function buildWrappedUserOgMeta(string $username): array
+    {
+        $yr = gmdate('Y');
+
+        return [
+            'title' => "@{$username} · {$yr} Git Wrapped in 3D | GitVillage",
+            'description' => "See @{$username}'s {$yr} GitHub Wrapped as a living 3D skyline — Builder Persona, top languages, longest streak, and crown repositories.",
+            'url' => url("/wrapped/{$username}"),
+            'image' => route('og.wrapped.user', ['username' => $username]),
+        ];
     }
 
     /**

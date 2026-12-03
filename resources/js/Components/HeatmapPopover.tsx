@@ -11,6 +11,7 @@ interface HeatmapPopoverProps {
   onSnapPostcard: () => void;
   onRecordWaveVideo: () => void;
   onOpenShareStudio: () => void;
+  onOpenWrapped: () => void;
 }
 
 const FEATURED_DEVS = [
@@ -44,6 +45,7 @@ export function HeatmapPopover({
   onSnapPostcard,
   onRecordWaveVideo,
   onOpenShareStudio,
+  onOpenWrapped,
 }: HeatmapPopoverProps) {
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -118,6 +120,17 @@ export function HeatmapPopover({
             Turn any public GitHub contribution graph into a living 3D floating island &amp; share it
           </span>
         </div>
+        <button
+          type="button"
+          className="sheet-btn wrapped-popover-cta"
+          onClick={() => {
+            hidePopover();
+            onOpenWrapped();
+          }}
+        >
+          <span aria-hidden="true">🎁</span>
+          <span>{currentYear} Wrapped →</span>
+        </button>
       </div>
 
       <form

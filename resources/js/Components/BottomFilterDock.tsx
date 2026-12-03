@@ -13,6 +13,7 @@ interface BottomFilterDockProps {
   onRandomVillager: () => void;
   onResetOverview: () => void;
   onStartLearnGit: () => void;
+  onOpenWrapped: () => void;
 }
 
 const FILTERS: Array<{ id: string; label: string; dotClass?: string }> = [
@@ -36,6 +37,7 @@ export function BottomFilterDock({
   onRandomVillager,
   onResetOverview,
   onStartLearnGit,
+  onOpenWrapped,
 }: BottomFilterDockProps) {
   return (
     <nav className="bottom-dock" aria-label="Filter commits and camera">
@@ -128,6 +130,17 @@ export function BottomFilterDock({
         >
           <span aria-hidden="true">🎓</span>
           <span>Learn Git</span>
+        </button>
+
+        <button
+          type="button"
+          id="wrapped-dock-cta"
+          className="dock-action-btn wrapped-cta-btn"
+          title="2026 Git Wrapped in 3D — unwrap any GitHub @username's skyline, Builder Persona & shareable card"
+          onClick={onOpenWrapped}
+        >
+          <span aria-hidden="true">🎁</span>
+          <span>Wrapped</span>
         </button>
       </div>
     </nav>

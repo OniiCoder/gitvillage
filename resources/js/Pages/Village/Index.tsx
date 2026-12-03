@@ -15,9 +15,14 @@ import { SfIcon, SfIconSprite } from '@/Components/SfIconSprite';
 import { ShareStudioDialog } from '@/Components/ShareStudioDialog';
 import { SpatialTopbar } from '@/Components/SpatialTopbar';
 import { TimeLapseBar } from '@/Components/TimeLapseBar';
+import { WrappedExperience } from '@/Components/WrappedExperience';
 import { XRayPopover } from '@/Components/XRayPopover';
 import { describeRepoForAnalytics, trackEvent } from '@/lib/analytics';
-import { capturePostcardPng, recordVillageVideoClip } from '@/lib/captureStudio';
+import {
+  capturePostcardPng,
+  captureWrappedCardPng,
+  recordVillageVideoClip,
+} from '@/lib/captureStudio';
 import { createDemoRepoGraph } from '@/lib/demoRepo';
 import { closeTopLayerDialog } from '@/lib/topLayer';
 import { sound } from '@/lib/sound';
@@ -32,6 +37,9 @@ function createInitialSnapshot(): VillageEngineSnapshot {
     graph: demo,
     heatmap: null,
     heatmapTheme: 'emerald',
+    wrappedMode: false,
+    wrappedData: null,
+    wrappedSlide: 0,
     academy: {
       active: false,
       chapterNumber: 1,
@@ -88,6 +96,8 @@ export default function VillageIndex({
   initialHeatmapUser,
   initialHeatmapYear,
   initialHeatmapTheme,
+  initialWrappedMode,
+  initialWrappedUser,
   initialLearnMode,
   initialLearnChapter,
   directorMode,
@@ -108,7 +118,11 @@ export default function VillageIndex({
 
   const [snapshot, setSnapshot] = useState<VillageEngineSnapshot>(createInitialSnapshot);
   const [repoInput, setRepoInput] = useState<string>(
-    initialHeatmapUser ? `@${initialHeatmapUser}` : (initialRepo ?? initialLocal ?? ''),
+    initialWrappedUser
+      ? `@${initialWrappedUser}`
+      : initialHeatmapUser
+        ? `@${initialHeatmapUser}`
+        : (initialRepo ?? initialLocal ?? ''),
   );
   const [githubToken, setGithubToken] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
@@ -179,10 +193,32 @@ export default function VillageIndex({
         heatmapUser,
         heatmapYear,
         heatmapTheme,
+        wrapped,
+        wrappedUser,
+        wrappedYear,
         learn,
         chapter,
       }) => {
         const url = new URL(window.location.href);
+        if (wrapped) {
+          url.pathname = wrappedUser ? `/wrapped/${wrappedUser}` : '/wrapped';
+          url.searchParams.delete('repo');
+          url.searchParams.delete('local');
+          url.searchParams.delete('branch');
+          url.searchParams.delete('user');
+          url.searchParams.delete('theme');
+          url.searchParams.delete('learn');
+          url.searchParams.delete('chapter');
+          url.searchParams.delete('wrapped');
+          if (wrappedYear) {
+            url.searchParams.set('year', String(wrappedYear));
+          } else {
+            url.searchParams.delete('year');
+          }
+          window.history.replaceState({}, '', url);
+          return;
+        }
+        url.searchParams.delete('wrapped');
         if (learn) {
           url.pathname = '/learn';
           url.searchParams.delete('repo');
@@ -250,7 +286,14 @@ export default function VillageIndex({
     engineRef.current = engine;
 
     const initialConflictParam = new URLSearchParams(window.location.search).get('conflict');
-    if (initialLearnMode) {
+    if (initialWrappedMode && initialWrappedUser) {
+      void engine.loadUserWrapped(initialWrappedUser, {
+        year: initialHeatmapYear ?? null,
+        updateUrl: false,
+      });
+    } else if (initialWrappedMode) {
+      engine.openWrappedLaunchpad('url', false);
+    } else if (initialLearnMode) {
       engine.startAcademy(initialLearnChapter ?? 1, 'url', false);
     } else if (initialHeatmapUser) {
       void engine.loadUserHeatmap(initialHeatmapUser, {
@@ -351,6 +394,26 @@ export default function VillageIndex({
     }
   };
 
+  const handleDownloadWrappedCard = async () => {
+    const engine = engineRef.current;
+    if (!engine || !snapshot.wrappedData) return;
+    try {
+      const filename = await captureWrappedCardPng(
+        engine.getCanvasElement(),
+        snapshot.wrappedData,
+      );
+      sound.playPop(720);
+      trackEvent('wrapped_shared', {
+        channel: 'poster_png',
+        persona_id: snapshot.wrappedData.persona.id,
+        year: snapshot.wrappedData.year,
+      });
+      showToast(`Saved ${filename}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Wrapped card export failed', true);
+    }
+  };
+
   const runVideoCapture = async (mode: 'turntable' | 'timelapse') => {
     const engine = engineRef.current;
     if (!engine || recordingState.active) return;
@@ -360,13 +423,15 @@ export default function VillageIndex({
     recordingAbortRef.current = controller;
 
     const durationMs = mode === 'turntable' ? 6000 : engine.getTimeLapseDurationMs();
-    const label = snapshot.heatmap
-      ? mode === 'turntable'
-        ? 'Recording 6s 3D Skyline Orbit…'
-        : 'Recording 6s 3D Wave + Orbit…'
-      : mode === 'turntable'
-        ? 'Recording 6s 3D Turntable…'
-        : 'Recording Time-Lapse Growth…';
+    const label = snapshot.wrappedMode && snapshot.wrappedData
+      ? `Recording 6s ${snapshot.wrappedData.year} Wrapped 3D Video…`
+      : snapshot.heatmap
+        ? mode === 'turntable'
+          ? 'Recording 6s 3D Skyline Orbit…'
+          : 'Recording 6s 3D Wave + Orbit…'
+        : mode === 'turntable'
+          ? 'Recording 6s 3D Turntable…'
+          : 'Recording Time-Lapse Growth…';
 
     setRecordingState({ active: true, progress: 0, label });
 
@@ -381,13 +446,20 @@ export default function VillageIndex({
         durationMs,
         labelSuffix: snapshot.heatmap && mode === 'timelapse' ? 'wave-orbit' : mode,
         heatmap: snapshot.heatmap,
+        wrapped: snapshot.wrappedMode ? snapshot.wrappedData : null,
         signal: controller.signal,
         onProgress: (progress) => {
           setRecordingState((prev) => (prev.active ? { ...prev, progress } : prev));
         },
       });
       sound.playRepoLoaded();
-      if (snapshot.heatmap) {
+      if (snapshot.wrappedMode && snapshot.wrappedData) {
+        trackEvent('wrapped_shared', {
+          channel: 'video',
+          persona_id: snapshot.wrappedData.persona.id,
+          year: snapshot.wrappedData.year,
+        });
+      } else if (snapshot.heatmap) {
         trackEvent('heatmap_shared', { channel: 'video', theme: snapshot.heatmapTheme });
       } else {
         trackEvent('video_clip_recorded', {
@@ -502,13 +574,17 @@ export default function VillageIndex({
 
   const pageTitle = snapshot.academy.active
     ? `Git Academy · Lab ${snapshot.academy.chapterNumber}/10 — Learn Git in 3D`
-    : snapshot.heatmap
-      ? `@${snapshot.heatmap.username} · 3D GitHub Contribution Skyline`
-      : snapshot.graph.isDemo
-        ? 'Sky Village'
-        : snapshot.graph.isLocal
-          ? `${snapshot.graph.repo} (Local)`
-          : `${snapshot.graph.owner}/${snapshot.graph.repo}`;
+    : snapshot.wrappedMode
+      ? snapshot.wrappedData
+        ? `@${snapshot.wrappedData.username} · ${snapshot.wrappedData.year} Git Wrapped in 3D`
+        : `${new Date().getUTCFullYear()} Git Wrapped in 3D`
+      : snapshot.heatmap
+        ? `@${snapshot.heatmap.username} · 3D GitHub Contribution Skyline`
+        : snapshot.graph.isDemo
+          ? 'Sky Village'
+          : snapshot.graph.isLocal
+            ? `${snapshot.graph.repo} (Local)`
+            : `${snapshot.graph.owner}/${snapshot.graph.repo}`;
 
   return (
     <>
@@ -539,6 +615,8 @@ export default function VillageIndex({
       <SpatialTopbar
         graph={snapshot.graph}
         heatmap={snapshot.heatmap}
+        wrappedMode={snapshot.wrappedMode}
+        wrappedYear={snapshot.wrappedData?.year ?? null}
         academyChapter={snapshot.academy.active ? snapshot.academy.chapterNumber : null}
         villagerCount={snapshot.villagerCount}
         gateVisitorsCount={snapshot.gateVisitorsCount}
@@ -586,6 +664,7 @@ export default function VillageIndex({
         onOpenLocalModal={openLocalModal}
         onLoadConflictDemo={() => engineRef.current?.loadConflictDemo(true)}
         onStartLearnGit={() => engineRef.current?.startAcademy(1, 'presets', true)}
+        onOpenWrapped={() => engineRef.current?.openWrappedLaunchpad('presets', true)}
       />
 
       <CensusPopover
@@ -619,6 +698,7 @@ export default function VillageIndex({
         onSnapPostcard={() => void handleSnapPostcard()}
         onRecordWaveVideo={() => void runVideoCapture('timelapse')}
         onOpenShareStudio={openShareStudio}
+        onOpenWrapped={() => engineRef.current?.openWrappedLaunchpad('heatmap', true)}
       />
 
       <BisectBar
@@ -645,7 +725,29 @@ export default function VillageIndex({
         onExitAcademy={() => engineRef.current?.exitAcademy()}
       />
 
-      {snapshot.academy.active ? null : snapshot.heatmap ? (
+      <WrappedExperience
+        active={snapshot.wrappedMode}
+        wrapped={snapshot.wrappedData}
+        slide={snapshot.wrappedSlide}
+        theme={snapshot.heatmapTheme}
+        isLoading={snapshot.isLoading}
+        isRecording={recordingState.active}
+        recordingProgress={recordingState.progress}
+        onUnwrapUser={(username, year) =>
+          void engineRef.current?.loadUserWrapped(username, { year, updateUrl: true })
+        }
+        onSelectSlide={(idx) => engineRef.current?.setWrappedSlide(idx)}
+        onSelectTheme={(theme) => engineRef.current?.setHeatmapTheme(theme)}
+        onReplayWave={() => engineRef.current?.replayHeatmapWave()}
+        onDownloadCardPng={() => void handleDownloadWrappedCard()}
+        onRecordWrappedVideo={() => void runVideoCapture('timelapse')}
+        onOpenRepoIn3D={(fullName) => void engineRef.current?.loadRepoBySpec(fullName, true)}
+        onSwitchUser={() => engineRef.current?.clearWrappedSelectionForSwitch()}
+        onExploreFullSkyline={() => engineRef.current?.exitWrappedMode(true)}
+        onClose={() => engineRef.current?.exitWrappedMode(false)}
+      />
+
+      {snapshot.academy.active || snapshot.wrappedMode ? null : snapshot.heatmap ? (
         <HeatmapDock
           heatmap={snapshot.heatmap}
           theme={snapshot.heatmapTheme}
@@ -655,6 +757,7 @@ export default function VillageIndex({
           onSnapPostcard={() => void handleSnapPostcard()}
           onRecordWaveVideo={() => void runVideoCapture('timelapse')}
           onOpenShareStudio={openShareStudio}
+          onOpenWrapped={() => engineRef.current?.openWrappedLaunchpad('heatmap', true)}
           onExitHeatmap={() => engineRef.current?.exitHeatmapMode()}
         />
       ) : (
@@ -680,6 +783,7 @@ export default function VillageIndex({
           onRandomVillager={() => engineRef.current?.focusRandomVillager()}
           onResetOverview={() => engineRef.current?.flyToOverview()}
           onStartLearnGit={() => engineRef.current?.startAcademy(1, 'cta', true)}
+          onOpenWrapped={() => engineRef.current?.openWrappedLaunchpad('cta', true)}
         />
       )}
 

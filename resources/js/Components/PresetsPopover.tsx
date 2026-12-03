@@ -13,6 +13,7 @@ interface PresetsPopoverProps {
   onOpenLocalModal: () => void;
   onLoadConflictDemo: () => void;
   onStartLearnGit: () => void;
+  onOpenWrapped: () => void;
 }
 
 export function PresetsPopover({
@@ -25,6 +26,7 @@ export function PresetsPopover({
   onOpenLocalModal,
   onLoadConflictDemo,
   onStartLearnGit,
+  onOpenWrapped,
 }: PresetsPopoverProps) {
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [discoveredRepos, setDiscoveredRepos] = useState<DiscoveredLocalRepo[]>([]);
@@ -118,6 +120,21 @@ export function PresetsPopover({
               <span className="status-dot dot-red" aria-hidden="true" />
             </div>
             <span>Fractured merge bridge, dueling Gate files &amp; Ours vs Theirs diff</span>
+          </button>
+          <button
+            type="button"
+            id="presets-wrapped-btn"
+            className="preset-card preset-card-wrapped"
+            onClick={() => {
+              hidePopover();
+              onOpenWrapped();
+            }}
+          >
+            <div className="preset-card-head">
+              <strong>🎁 2026 Git Wrapped in 3D</strong>
+              <span className="status-dot dot-amber" aria-hidden="true" />
+            </div>
+            <span>Unwrap any @username’s 2026 3D skyline, Builder Persona, Tech DNA &amp; poster</span>
           </button>
           <button
             type="button"

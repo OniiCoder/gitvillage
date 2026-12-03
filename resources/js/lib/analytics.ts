@@ -142,6 +142,21 @@ export type AnalyticsEventMap = {
   academy_chapter_completed: {
     chapter: number;
   };
+  wrapped_opened: {
+    source: 'cta' | 'presets' | 'heatmap' | 'url';
+  };
+  wrapped_loaded: {
+    year: number;
+    persona_id: string;
+    total_contributions: number;
+    longest_streak: number;
+    top_language: string;
+  };
+  wrapped_shared: {
+    channel: 'poster_png' | 'video' | 'copy_link' | 'x_intent' | 'linkedin';
+    persona_id: string;
+    year: number;
+  };
 };
 
 /**

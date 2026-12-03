@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\GitHubHeatmapService;
+use App\Services\GitHubWrappedService;
 use GdImage;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -23,6 +24,57 @@ class SocialCardController extends Controller
             $host = parse_url(config('app.url', 'https://gitvillage.on-forge.com'), PHP_URL_HOST) ?: 'gitvillage.on-forge.com';
 
             return $this->renderHeatmapOgPng($safeUser, $data, "{$host}/u/{$safeUser}");
+        });
+
+        return response($png, 200, [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'public, max-age=1800, s-maxage=1800',
+        ]);
+    }
+
+    public function wrappedDefaultOg(): Response
+    {
+        $yr = (int) gmdate('Y');
+        $png = Cache::remember("gitvillage_og_wrapped_default_v2_{$yr}", now()->addHours(6), function () use ($yr): string {
+            $rawHost = parse_url(config('app.url', 'https://gitvillage.on-forge.com'), PHP_URL_HOST) ?: 'gitvillage.on-forge.com';
+            $host = in_array($rawHost, ['localhost', '127.0.0.1'], true) || str_ends_with($rawHost, '.test')
+                ? 'gitvillage.on-forge.com'
+                : $rawHost;
+
+            return $this->renderWrappedOgPng(
+                username: null,
+                wrapped: null,
+                year: $yr,
+                footerUrl: "{$host}/wrapped",
+            );
+        });
+
+        return response($png, 200, [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'public, max-age=3600, s-maxage=3600',
+        ]);
+    }
+
+    public function userWrappedOg(Request $request, string $username, GitHubWrappedService $wrappedService): Response
+    {
+        $safeUser = $wrappedService->normalizeUsername($username) ?: 'OniiCoder';
+        $yearParam = $request->query('year');
+        $year = is_numeric($yearParam) ? (int) $yearParam : (int) gmdate('Y');
+        $cacheKey = 'gitvillage_og_wrapped_user_v2_'.strtolower($safeUser).'_'.$year;
+
+        $png = Cache::remember($cacheKey, now()->addMinutes(30), function () use ($safeUser, $year, $wrappedService): string {
+            $wrapped = $wrappedService->fetchWrapped($safeUser, $year);
+            $rawHost = parse_url(config('app.url', 'https://gitvillage.on-forge.com'), PHP_URL_HOST) ?: 'gitvillage.on-forge.com';
+            $host = in_array($rawHost, ['localhost', '127.0.0.1'], true) || str_ends_with($rawHost, '.test')
+                ? 'gitvillage.on-forge.com'
+                : $rawHost;
+
+            return $this->renderWrappedOgPng(
+                username: $safeUser,
+                wrapped: $wrapped,
+                year: $year,
+                footerUrl: "{$host}/wrapped/{$safeUser}",
+            );
         });
 
         return response($png, 200, [
@@ -177,8 +229,8 @@ class SocialCardController extends Controller
         $h = 630;
         /** @var GdImage $im */
         $im = imagecreatetruecolor($w, $h);
-        imageSaveAlpha($im, true);
-        imageAlphaBlending($im, true);
+        imagesavealpha($im, true);
+        imagealphablending($im, true);
         if (function_exists('imageantialias')) {
             imageantialias($im, true);
         }
@@ -292,8 +344,8 @@ class SocialCardController extends Controller
         $h = 630;
         /** @var GdImage $im */
         $im = imagecreatetruecolor($w, $h);
-        imageSaveAlpha($im, true);
-        imageAlphaBlending($im, true);
+        imagesavealpha($im, true);
+        imagealphablending($im, true);
         if (function_exists('imageantialias')) {
             imageantialias($im, true);
         }
@@ -389,6 +441,159 @@ class SocialCardController extends Controller
 
         $shortFooter = mb_strlen($footerUrl) > 48 ? mb_substr($footerUrl, 0, 47).'…' : $footerUrl;
         $this->drawText($im, 14, 88, 532, $cyan, $fontMono, $shortFooter);
+
+        ob_start();
+        imagepng($im, null, 7);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($im);
+
+        return $bytes;
+    }
+
+    /**
+     * Render a festive Spotify-Wrapped-inspired 1200x630 OpenGraph PNG with 3D Skyline + Builder Persona.
+     *
+     * @param  array<string, mixed>|null  $wrapped
+     */
+    private function renderWrappedOgPng(?string $username, ?array $wrapped, int $year, string $footerUrl): string
+    {
+        $w = 1200;
+        $h = 630;
+        /** @var GdImage $im */
+        $im = imagecreatetruecolor($w, $h);
+        imagesavealpha($im, true);
+        imagealphablending($im, true);
+        if (function_exists('imageantialias')) {
+            imageantialias($im, true);
+        }
+
+        // Rich aurora midnight -> violet -> obsidian festive gradient
+        for ($y = 0; $y < $h; $y++) {
+            $t = $y / ($h - 1);
+            $r = (int) round(14 + $t * 24);
+            $g = (int) round(10 + $t * 18);
+            $b = (int) round(34 + $t * 48);
+            $col = imagecolorallocate($im, $r, $g, $b);
+            imageline($im, 0, $y, $w, $y, $col);
+        }
+
+        $glowGold = imagecolorallocatealpha($im, 251, 191, 36, 106);
+        $glowMagenta = imagecolorallocatealpha($im, 236, 72, 153, 110);
+        $glowEmerald = imagecolorallocatealpha($im, 52, 211, 153, 110);
+        imagefilledellipse($im, 950, 250, 480, 360, $glowGold);
+        imagefilledellipse($im, 910, 380, 520, 380, $glowEmerald);
+        imagefilledellipse($im, 540, 110, 440, 260, $glowMagenta);
+
+        $heatmapWeeks = is_array($wrapped) ? ($wrapped['heatmap']['weeks'] ?? []) : [];
+        $this->drawIsometricHeatmapSkyline($im, $heatmapWeeks);
+
+        // Left collector card
+        $cardBg = imagecolorallocate($im, 15, 19, 38);
+        $cardBorder = imagecolorallocatealpha($im, 251, 191, 36, 86);
+        $this->drawRoundedRect($im, 48, 46, 696, 584, 28, $cardBg, $cardBorder);
+
+        $fontBold = $this->resolveFont(bold: true);
+        $fontRegular = $this->resolveFont(bold: false);
+        $fontMono = $this->resolveFont(bold: false, mono: true);
+
+        $gold = imagecolorallocate($im, 251, 191, 36);
+        $white = imagecolorallocate($im, 248, 250, 252);
+        $muted = imagecolorallocate($im, 182, 194, 218);
+        $emerald = imagecolorallocate($im, 74, 222, 128);
+        $cyan = imagecolorallocate($im, 103, 232, 249);
+        $pink = imagecolorallocate($im, 244, 114, 182);
+        $pillBg = imagecolorallocate($im, 26, 33, 58);
+        $badgeBg = imagecolorallocate($im, 58, 38, 18);
+
+        // Top Wrapped Ribbon Capsule
+        $ribbonLabel = "{$year} GIT WRAPPED · 3D EDITION";
+        $this->drawRoundedRect($im, 84, 82, 412, 120, 19, $badgeBg, null);
+        imagefilledellipse($im, 104, 101, 10, 10, $gold);
+        $this->drawText($im, 12, 120, 106, $gold, $fontMono, $ribbonLabel);
+
+        if ($username !== null) {
+            $handle = '@'.($wrapped['username'] ?? $username);
+            $displayHandle = mb_strlen($handle) > 21 ? mb_substr($handle, 0, 20).'…' : $handle;
+            $titleSize = mb_strlen($displayHandle) > 15 ? 34 : 42;
+            $this->drawText($im, $titleSize, 84, 192, $white, $fontBold, $displayHandle);
+
+            $personaTitle = (string) ($wrapped['persona']['title'] ?? 'The Relentless Forge-Master');
+            $this->drawText($im, 22, 84, 242, $gold, $fontBold, $personaTitle);
+
+            $total = isset($wrapped['heatmap']['totalContributions']) ? (int) $wrapped['heatmap']['totalContributions'] : null;
+            $streak = isset($wrapped['heatmap']['longestStreak']) ? (int) $wrapped['heatmap']['longestStreak'] : null;
+            $stars = isset($wrapped['totalStars']) ? (int) $wrapped['totalStars'] : null;
+            $topLang = (string) ($wrapped['topLanguages'][0]['name'] ?? '');
+            $peakMonth = (string) ($wrapped['busiestMonth']['shortName'] ?? '');
+
+            $tagline = (string) ($wrapped['persona']['tagline'] ?? "Unwrapped {$year} in a living 3D floating-island skyline.");
+            $lines = $this->wrapText($tagline, 44, 2);
+            $ly = 288;
+            foreach ($lines as $line) {
+                $this->drawText($im, 16, 84, $ly, $muted, $fontRegular, $line);
+                $ly += 30;
+            }
+
+            // Stat capsules row 1
+            $px = 84;
+            $py = 376;
+            if ($total !== null) {
+                $lbl = number_format($total).' contribs';
+                $pw = max(156, strlen($lbl) * 10 + 36);
+                $this->drawRoundedRect($im, $px, $py, $px + $pw, $py + 40, 20, $pillBg, null);
+                $this->drawText($im, 13, $px + 18, $py + 26, $emerald, $fontMono, $lbl);
+                $px += $pw + 12;
+            }
+            if ($streak !== null && $streak > 0) {
+                $lbl = "{$streak}d streak";
+                $pw = max(126, strlen($lbl) * 10 + 32);
+                $this->drawRoundedRect($im, $px, $py, $px + $pw, $py + 40, 20, $pillBg, null);
+                $this->drawText($im, 13, $px + 16, $py + 26, $gold, $fontBold, $lbl);
+                $px += $pw + 12;
+            }
+            if ($topLang !== '' && $px < 530) {
+                $lbl = mb_strlen($topLang) > 14 ? mb_substr($topLang, 0, 13).'…' : $topLang;
+                $pw = min(660 - $px, max(112, strlen($lbl) * 10 + 32));
+                $this->drawRoundedRect($im, $px, $py, $px + $pw, $py + 40, 20, $pillBg, null);
+                $this->drawText($im, 13, $px + 16, $py + 26, $pink, $fontBold, $lbl);
+            }
+
+            // Stat capsules row 2
+            $px2 = 84;
+            $py2 = 428;
+            if ($stars !== null && $stars > 0) {
+                $lbl = $this->formatCompactNumber($stars).' stars';
+                $pw = max(136, strlen($lbl) * 10 + 44);
+                $this->drawRoundedRect($im, $px2, $py2, $px2 + $pw, $py2 + 38, 19, $pillBg, null);
+                imagefilledellipse($im, $px2 + 18, $py2 + 19, 8, 8, $gold);
+                $this->drawText($im, 12, $px2 + 30, $py2 + 24, $gold, $fontBold, $lbl);
+                $px2 += $pw + 12;
+            }
+            if ($peakMonth !== '') {
+                $lbl = "Peak: {$peakMonth} {$year}";
+                $pw = max(150, strlen($lbl) * 10 + 30);
+                $this->drawRoundedRect($im, $px2, $py2, $px2 + $pw, $py2 + 38, 19, $pillBg, null);
+                $this->drawText($im, 12, $px2 + 16, $py2 + 24, $cyan, $fontMono, $lbl);
+            }
+        } else {
+            $this->drawText($im, 40, 84, 196, $white, $fontBold, "Your {$year} in Git,");
+            $this->drawText($im, 34, 84, 248, $gold, $fontBold, 'Unwrapped in 3D.');
+            $lines = $this->wrapText(
+                'Enter any GitHub @username — discover your Builder Persona, Top Languages, 3D Contribution Skyline & shareable Wrapped card.',
+                44,
+                3,
+            );
+            $ly = 304;
+            foreach ($lines as $line) {
+                $this->drawText($im, 16, 84, $ly, $muted, $fontRegular, $line);
+                $ly += 31;
+            }
+        }
+
+        // Viral CTA Footer
+        $this->drawText($im, 13, 84, 514, $gold, $fontBold, 'Get yours free (zero sign-in):');
+        $shortFooter = mb_strlen($footerUrl) > 48 ? mb_substr($footerUrl, 0, 47).'…' : $footerUrl;
+        $this->drawText($im, 14, 84, 542, $cyan, $fontMono, $shortFooter);
 
         ob_start();
         imagepng($im, null, 7);

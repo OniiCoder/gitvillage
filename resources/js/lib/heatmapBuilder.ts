@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import type { GitHubHeatmapData, HeatmapDayCell, HeatmapTheme } from '@/types/village';
+import type {
+  GitHubHeatmapData,
+  GitHubWrappedData,
+  HeatmapDayCell,
+  HeatmapTheme,
+} from '@/types/village';
 
 export interface BuiltHeatmapTower {
   day: HeatmapDayCell;
@@ -121,6 +126,30 @@ export async function fetchGitHubHeatmapData(
   }
 
   return (await res.json()) as GitHubHeatmapData;
+}
+
+export async function fetchGitHubWrappedData(
+  username: string,
+  year?: number | null,
+  signal?: AbortSignal,
+): Promise<GitHubWrappedData> {
+  const cleanUser = username.trim().replace(/^@/, '');
+  const url = new URL(`/api/github-wrapped/${encodeURIComponent(cleanUser)}`, window.location.origin);
+  if (year && year >= 2008) {
+    url.searchParams.set('year', String(year));
+  }
+
+  const res = await fetch(url.toString(), {
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!res.ok) {
+    const errJson = (await res.json().catch(() => null)) as { message?: string } | null;
+    throw new Error(errJson?.message || `Could not unwrap GitHub contributions for @${cleanUser}.`);
+  }
+
+  return (await res.json()) as GitHubWrappedData;
 }
 
 function makePlaqueTexture(

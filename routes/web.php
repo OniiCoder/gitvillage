@@ -4,6 +4,7 @@ use App\Http\Controllers\HeatmapController;
 use App\Http\Controllers\LocalGitController;
 use App\Http\Controllers\SocialCardController;
 use App\Http\Controllers\VillageController;
+use App\Http\Controllers\WrappedController;
 use App\Http\Middleware\EnsureLocalEnvironment;
 use Illuminate\Support\Facades\Route;
 
@@ -14,14 +15,25 @@ Route::get('/gh/{owner}/{repo}', [VillageController::class, 'github'])
 Route::get('/u/{username}', [VillageController::class, 'heatmap'])
     ->where(['username' => '[A-Za-z0-9-]+'])
     ->name('village.heatmap');
+Route::get('/wrapped', [VillageController::class, 'wrappedLanding'])->name('village.wrapped');
+Route::get('/wrapped/{username}', [VillageController::class, 'wrappedUser'])
+    ->where(['username' => '[A-Za-z0-9-]+'])
+    ->name('village.wrapped.user');
 Route::get('/learn', [VillageController::class, 'learn'])->name('village.learn');
 
 Route::get('/api/github-heatmap/{username}', [HeatmapController::class, 'show'])
     ->where(['username' => '[A-Za-z0-9@-]+'])
     ->name('api.github-heatmap');
+Route::get('/api/github-wrapped/{username}', [WrappedController::class, 'show'])
+    ->where(['username' => '[A-Za-z0-9@-]+'])
+    ->name('api.github-wrapped');
 
 Route::get('/og/default.png', [SocialCardController::class, 'defaultOg'])->name('og.default');
 Route::get('/og/learn.png', [SocialCardController::class, 'learnOg'])->name('og.learn');
+Route::get('/og/wrapped.png', [SocialCardController::class, 'wrappedDefaultOg'])->name('og.wrapped.default');
+Route::get('/og/wrapped/{username}.png', [SocialCardController::class, 'userWrappedOg'])
+    ->where(['username' => '[A-Za-z0-9-]+'])
+    ->name('og.wrapped.user');
 Route::get('/og/u/{username}.png', [SocialCardController::class, 'userHeatmapOg'])
     ->where(['username' => '[A-Za-z0-9-]+'])
     ->name('og.heatmap');
